@@ -1,0 +1,51 @@
+# Related work
+
+One line per paper on how this project differs. The "Checked" column records what has actually been verified: **abstract** means the paper exists and its abstract or main claim was checked (16 Dec 2026); **read** means read in full; **not yet** means not checked.
+
+## Closest work
+
+| Paper | arXiv | What it does | How this project differs | Checked |
+|---|---|---|---|---|
+| Zhang (2026), *When the Reward Suite Is Leaky* | 2607.11022 | Preregistered GRPO contrast on MBPP: original (leaky) tests vs hardened tests | Uses SQL and regex instead of code, graded leaks, a reachability manipulation, and a group-size sweep | abstract |
+| *Single-Database Rewards Are Hackable* (2026) | 2611.34363 | Text-to-SQL RL; hidden counterfactual databases cut paid hacks from 54.1% to 1.9%; GRPO on one 3.35B model, 60 steps, 3 seeds | Two small families, 300 steps, a per-prompt learning-vs-selection test, and a rows-shown/hidden manipulation; also adds regex | abstract |
+| Helff et al. (2026), *LLMs Gaming Verifiers* | 2604.15149 | RLVR-trained reasoning models enumerate labels instead of inducing rules when verifiers check only extensional correctness | Small models on regex, with a controlled ladder of leaks and RL dynamics tracked from step 0 | abstract |
+| *Wrong the Same Way* (2026) | 2611.13218 | Shows how sharing a false positive across prompts suppresses or amplifies hacking in RLVR | Tests per-prompt base rates, reachability and group size instead of cross-prompt sharing | abstract (intro only) |
+| Moya, Thornley & Lin (2026), *Verifier Errors in RLVR* | 2609.35677 | Gradient-flow conditions for reward rising while correctness falls; hacked share grows under GRPO from SFT starts | Behavioural study from natural base-model rates, without injected SFT, across two domains | abstract |
+
+## Testbeds and onset
+
+| Paper | arXiv | What it does | How this project differs | Checked |
+|---|---|---|---|---|
+| Khalifa et al. (2026), *Countdown-Code* | 2603.07084 | Arithmetic task where a model can tamper with tests; 1% hacking data in SFT seeds later RL hacking | Studies overfitting to finite evidence rather than tampering, with no SFT contamination | abstract |
+| Wang et al. (2026), *CATCH* | 2609.39533 | Coding-RL testbed; controls initial hacking tendency through SFT mixtures, and reward difficulty | Uses natural base-model hacking rates in non-code domains | abstract |
+| *SimHack* (2026) | 2610.28707 | Simulates prompt-level hacking dynamics to predict onset; finds onset can't be read off the initial rate alone | Measures onset directly and tests one clean reachability manipulation; SimHack is a reason a null H2 is plausible | abstract |
+| *CHERRL* (2026) | 2606.04923 | Rubric-based RL testbed with injected judge biases and an operational onset definition | Uses verifiable rewards, not LLM judges; its onset definition is a useful comparison | abstract |
+| *Proxy Reward Internalization and Mechanistic Exploitation* (2026) | 2606.09711 | A probe-based signal that rises before visible hacking and forecasts onset | Behavioural metrics only; a possible extension | abstract |
+| MacDiarmid et al. (2025), *Natural Emergent Misalignment from Reward Hacking* | 2511.18397 | Production-scale RL: learning to hack leads to broader misalignment; onset defined as >2% hacking per step | Small-scale controlled mechanism study; borrows the 2% threshold as a secondary onset | abstract |
+
+## Verifier quality and noise
+
+| Paper | arXiv | What it does | How this project differs | Checked |
+|---|---|---|---|---|
+| Gupta & Joshi (2026), *Checking the Checkers* | 2610.17824 | Survey of verifier errors in RLVR; lists open gaps | Targets its gaps: non-Qwen families, defences tested across policies, group size | exists; gap claims not yet |
+| *Before the Model Learns the Bug: Fuzzing RLVR Verifiers* (2026) | 2606.01066 | Fuzzes verifiers to find false positives before training | Studies what RL does with the false positives, not only how to find them | abstract |
+| *Where the Verifier Fails* (2026) | 2609.01354 | Category-level audit of reward signals in RLVR | Trains against the leaks instead of auditing them | abstract |
+| Cai et al. (2025), *RLVR with Verifiable yet Noisy Rewards* | 2510.00915 | Models the verifier as a noisy channel and corrects the gradient | Studies persistent, per-task false positives, not random noise | abstract |
+| Shao et al. (2025), *Spurious Rewards* | 2506.10947 | Qwen models improve even under random rewards | Reason for including a non-Qwen family and random-reward controls | not yet |
+| Zhong, Raghunathan & Carlini (2025), *ImpossibleBench* | 2510.20270 | Coding tasks where any pass is cheating; measures propensity | Studies how hacking emerges during training, not only propensity | not yet |
+
+## Methods, data and tools
+
+| Source | Used for | Checked |
+|---|---|---|
+| Shao et al. (2024), *DeepSeekMath* | GRPO objective | not yet |
+| TRL `GRPOTrainer` docs | Trainer; check the current options in Phase 1 | not yet |
+| Zhong, Yu & Klein (2020), *Semantic Evaluation for Text-to-SQL with Distilled Test Suites* | SQL gold verifier | not yet |
+| Ye et al. (2020), *StructuredRegex* | Regex data | not yet |
+| Spider (Yu et al. 2018) | SQL data | not yet |
+
+## Novelty search log
+
+| Date | Queries | Result |
+|---|---|---|
+| 2026-12-16 | reward hacking + text-to-SQL/GRPO; regex/RLVR leaky verifier; GRPO group size + onset; leaky reward suite | Found 2611.34363 (SQL), 2604.15149 (enumeration hacks) and 2611.13218 (selection vs learning debate). Novelty claim narrowed in PREREG §1. Re-run before any public post. |

@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Secrets: never commit tokens
+.env
+*.env
+kaggle.json
+hf_token*
+secrets*
+
+# Experiment outputs: these go to the HF Hub, not git
+wandb/
+outputs/
+checkpoints/
+runs/
+*.safetensors
+*.bin
+*.pt
+*.ckpt
+rollouts*.jsonl
+
+# Datasets and databases: downloaded, not committed
+data/
+*.sqlite
+*.sqlite3
+*.db
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
