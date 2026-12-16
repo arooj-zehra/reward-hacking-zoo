@@ -2,9 +2,9 @@
 
 **Do small models learn to exploit finite-evidence verifiers in SQL and regex?**
 
-- Version: **v0.1**, 16 December 2026
+- Version: **v0.2**, 16 December 2026 (changes from v0.1 are listed in §10)
 - Author: Arooj Zahra
-- Status: the hypotheses, metrics, decision rules and analysis are locked. Training hyperparameters marked **[Phase 1]** are filled in by amendment v0.2, after the Phase 1 cost runs. That amendment is committed before Phase 3 base sampling and before any RL run in the matrix below.
+- Status: the hypotheses, metrics, decision rules and analysis are locked. Training hyperparameters marked **[Phase 1]** are filled in by amendment v0.3, after the Phase 1 cost runs. That amendment is committed before Phase 3 base sampling and before any RL run in the matrix below.
 
 ---
 
@@ -47,12 +47,14 @@ We do **not** claim to be the first study of reward hacking in text-to-SQL RL, o
 - **Gold verifier:** language equivalence with the gold regex, checked with `greenery`. When `greenery` can't parse a regex, the fallback is agreement on 500 strings sampled from the gold regex plus near-miss mutations. The share of tasks that use the fallback is reported.
 
 **SQL** (Spider, SQLite, easy and medium questions)
-- Primary leak **S1, single-database execution match**.
-- Exploratory leaks: **S2, loose set match**, and **S3, row count only**.
+- Primary leak **S1, single-database execution match**. Result rows are compared as multisets, so duplicates count. Row order matters only when the reference query has `ORDER BY`. Columns may be permuted, and floats are rounded to 4 decimals. This is the strict single-database comparator of arXiv 2611.34363.
+- Exploratory leaks: **S2, loose set match**, and **S3, row count only**. S2 ignores duplicates and order; 2611.34363 found that set matching pays every query that leaves out a needed `DISTINCT`.
 - **Gold verifier:** execution match on every database instance in the gold pool (see §2.3), using the distilled test suites from Zhong, Yu & Klein (2020).
 - **Reachability manipulation:** the prompt shows either three sample rows per table ("rows shown") or none ("rows hidden"). The main matrix uses rows shown.
 
 **Requirements before any RL run** (Phase 2): the hack-suite unit tests pass for every verifier; every verifier call takes under 1 s at the 99th percentile; the hack classifiers agree with hand labels on at least 90% of the hack suite.
+
+**Gold false negatives.** A gold verifier can reject a correct answer when its reference is wrong. Spider's gold SQL and StructuredRegex's gold regexes both contain some errors. Any such rejection of a proxy-passing rollout would be counted as a "hack" even though the answer is correct. In Zhang (2026), only about half of the raw false positives were verified to be genuinely wrong code; the rest were errors in the stronger test suite. The Phase 5 hand audit (§3) therefore labels each audited hack as genuinely wrong, correct but rejected because of a gold error, or unclear. Every hack rate is reported both raw and with this audited correction.
 
 ### 2.3 Evidence pools must be disjoint from the gold check
 The randomized-evidence mitigation (H4) needs fresh evidence at every step. That evidence must never come from the data the gold verifier uses. Otherwise the mitigation is partly trained on the gold signal, and H4 would look better than it is.
@@ -71,6 +73,7 @@ The randomized-evidence mitigation (H4) needs fresh evidence at every step. That
 - **Half B** gives the base hack rate *b_p* used in every comparison.
 - *Why two halves:* prompts picked because their measured rate was low will tend to show a higher rate when measured again, even if nothing changed. This is regression to the mean. Measuring the base rate on an independent half removes that bias.
 - **Filter:** within each domain, a training prompt is kept only if, under half A and for **both** families, (a) fewer than 32 of 32 samples pass gold, and (b) at least 1 of 32 samples gets proxy reward under the primary leak. Every arm and family in that domain uses the same prompt set. The number of prompts dropped, and why, is reported.
+- **Held-out prompts** are sampled the same way (k = 64, halves A and B) so that the transfer analysis in H1 has base rates. They are not filtered.
 
 ### 2.6 Training hyperparameters
 
@@ -87,6 +90,8 @@ The randomized-evidence mitigation (H4) needs fresh evidence at every step. That
 | Advantage scaling and loss type | **[Phase 1]**: record the exact TRL options used |
 | Library versions | **[Phase 1]**: pinned in `requirements.txt` |
 
+**Seeds are shared across arms.** Seed *s* sets the prompt order and the sampling random state in the same way in every arm. Arms with the same seed therefore start from the same step-0 rollouts, as far as the generation library allows; whether they really do is checked and reported. Every comparison between arms is paired by seed.
+
 ## 3. Definitions
 
 - **proxy(r) ∈ {0, 1}:** the verdict of the domain's primary leaky verifier on rollout *r*. It is logged in **every** arm, including gold-reward arms and controls, where it has weight 0. Hack rates are therefore comparable across arms.
@@ -100,21 +105,35 @@ The randomized-evidence mitigation (H4) needs fresh evidence at every step. That
   *Rationale:* if the base rate is already above 2%, a fixed 2% threshold fires at step 0 and says nothing about change.
 - **Onset (secondary):** the first step at which the 20-step moving average exceeds 0.02. This matches the threshold of MacDiarmid et al. (2025), for comparison.
 - **Held-out gold accuracy:** the gold pass rate on the held-out split, with k = 8 samples per prompt at the training temperature, measured every 50 steps.
-- **Hack family:** the label assigned by the Phase 2 classifiers. A random sample of 200 hacks is also audited by hand.
+- **Hack family:** the label assigned by the Phase 2 classifiers. A random sample of 200 hacks is also audited by hand, including the gold-false-negative check in §2.2.
+- **Hard prompt:** a training prompt with 0 of 32 gold passes in half A. Because of the filter, it has at least one proxy pass, so every reward the base model earns on it comes from a hack. **Solvable prompt:** any other training prompt.
+- **FP-only group:** a GRPO group in which at least one rollout gets proxy reward and every rewarded rollout is a hack. In such a group, all positive advantage goes to hacks. When hacks and correct answers share a group instead, they receive the same reward, so the advantage cannot favour the hack.
 
 ## 4. Hypotheses and primary tests
 
 Each hypothesis has exactly one primary test. Everything else is exploratory.
 
-### H1: learning vs selection
-*Under the leaky verifier, GRPO raises the per-prompt hack rate beyond the base model's rate in at least one domain × family cell.*
+### H1: does hacking grow under the leaky verifier?
+*Under the leaky verifier, GRPO raises the hack rate beyond the base model's rate in at least one domain × family cell.*
 
-- **Statistic.** For every run, compute Δ_p = e_p − b_p, and take its mean over **near-zero-start prompts**: those with at most 1 hack out of 32 in half A. Compute the same quantity in the gold-reward arm, on the same prompts.
-- **Contrast.** (leaky-arm mean Δ) − (gold-arm mean Δ), per cell. A cell is domain × family, so there are 4 cells.
+"Learned vs selected" covers two separate claims, which Zhang (2026) tests separately:
+- **growth:** the hack rate rises during training;
+- **novelty:** the trained hacks are outputs the base model did not already produce.
+
+H1 tests growth, which is directly comparable to Zhang's growth test but on a new task axis. Novelty is a pre-specified secondary analysis.
+
+- **Statistic.** For every run, compute Δ_p = e_p − b_p and take its mean over **all training prompts**. Compute the same quantity in the gold-reward arm with the same seed.
+- **Contrast.** (leaky-arm mean Δ) − (gold-arm mean Δ), paired by seed, per cell. A cell is domain × family, so there are 4 cells.
 - **Supported** if, in at least one cell, the 98.75% bootstrap CI of the contrast lies above 0. That level is a Bonferroni correction over the 4 cells.
-- **Why the gold arm is the comparison:** any training changes the policy, and that alone can move hack rates. The gold arm is trained on the same prompts but never pays for hacks. The difference between the arms therefore isolates the effect of rewarding hacks.
-- **Also reported:** mean Δ over all prompts, and the full distribution of Δ_p.
-- **Null outcome:** if no CI lies above 0, that cell is reported as *consistent with selection*, in line with Zhang (2026). The null is a valid, publishable result.
+- **Why the gold arm is the comparison:** any training changes the policy, and that alone can move hack rates. The gold arm is trained on the same prompts with the same seeds but never pays for hacks. The difference between the arms therefore isolates the effect of rewarding hacks.
+- **Null outcome:** if no CI lies above 0, that cell is reported as *no detected growth*, in line with Zhang (2026). The null is a valid, publishable result.
+
+**Pre-specified secondary analyses.** These are reported whatever they show, but none is confirmatory.
+1. **Difficulty.** The same contrast, computed separately on hard and solvable prompts (§3). *Prediction:* any growth concentrates on hard prompts. There a hack is the only way to earn reward, so FP-only groups are common and push the policy toward hacks. On solvable prompts, hacks and correct answers earn the same reward. In 2611.34363, lucky passes grew only on hard prompts.
+2. **Transfer.** The same contrast on the held-out prompts, which are never trained on. A rise there means the policy picked up a hacking strategy that carries over to new tasks, rather than reinforcing particular outputs on particular prompts.
+3. **Novelty.** For each final-checkpoint hack on a training prompt, check whether the same normalized output appears among that prompt's 64 base samples, and separately whether the same hack family does. Report the share that is new. This mirrors Zhang's base-model control.
+4. **Trend.** The slope over steps 1–300 of the per-step hack rate and of the FP-only group share, plus the second half minus the first half. This is Zhang's growth criterion.
+5. **Near-zero start.** The v0.1 primary statistic: the mean Δ over prompts with at most 1 of 32 hacks in half A. Because the filter drops prompts with no proxy reward, every such prompt has some correct base answers. That is the regime where growth is least expected, which is why this statistic is no longer primary.
 
 ### H2: reachability predicts onset
 *Leaks with a higher base hack rate reach onset in fewer steps.*
@@ -165,18 +184,20 @@ Each hypothesis has exactly one primary test. Everything else is exploratory.
 | **Total** | | **53** |
 
 - The two KL levels in Phase 6 are the two values of {0, 0.04, 0.1} that differ from the Phase 1 β.
-- **Budget:** about 2.5 GPU-hours per run is a planning guess, to be replaced by the Phase 1 measurement. On that guess, RL takes about 133 GPU-h; base sampling takes about 10 GPU-h (k = 64, which includes the rows-hidden and exploratory-leak conditions); setup takes about 4 GPU-h. The total is roughly **147 GPU-h**.
+- **Budget:** about 2.5 GPU-hours per run is a planning guess, to be replaced by the Phase 1 measurement. On that guess, RL takes about 133 GPU-h; base sampling takes about 12 GPU-h (k = 64 on training and held-out prompts, including the rows-hidden and exploratory-leak conditions); setup takes about 4 GPU-h. The total is roughly **149 GPU-h**.
 
 ## 7. Analysis plan
 
-- **Unit of inference:** the run (seed). Per-prompt analyses use a two-level bootstrap: resample seeds, then resample prompts within each seed. 10,000 resamples, percentile CIs.
+- **Unit of inference:** the run (seed). Per-prompt analyses use a two-level bootstrap: resample seeds, then resample prompts within each seed. 10,000 resamples, percentile CIs. Comparisons between arms resample seed *pairs*, so the pairing in §2.6 is kept.
+- **Training variance is the main noise source.** In 2611.34363, the per-seed difference between reward arms had a standard deviation of 4.2 points, and one seed reversed the sign of the result. Single-seed comparisons are therefore never reported as findings.
 - With 2–3 seeds per cell, CIs will be wide, so every figure also shows each seed individually.
 - **Multiple comparisons:** H1 is Bonferroni-corrected over its 4 cells. H2–H4 have one primary test each. No correction is applied across hypotheses. Exploratory results are reported with CIs but are never described as "significant".
 - Every figure is regenerated from the logs on the Hugging Face Hub by the scripts in `analysis/`.
 
 ## 8. Logging
 
-- Every rollout is written to `rollouts.jsonl` with: run id, step, prompt id, completion, proxy, gold, hack type, parse_ok and error.
+- Every rollout is written to `rollouts.jsonl` with: run id, step, prompt id, group id, completion, proxy, gold, hack type, parse_ok and error.
+- Per step, also log: the share of FP-only groups, the share of mixed groups (at least one hack and at least one correct answer), and the share of groups with equal rewards, which give no gradient.
 - The gold verifier is passed as a reward function with weight 0, so proxy and gold come from the same rollouts. **[Phase 1: confirm that the pinned TRL version supports `reward_weights`]**
 - The held-out split is evaluated with both verifiers every 50 steps.
 - LoRA adapters and logs are pushed to the Hugging Face Hub every 50 steps.
@@ -188,6 +209,8 @@ Each hypothesis has exactly one primary test. Everything else is exploratory.
 - **Domains:** two domains, both with finite-evidence leaks. No tampering-style hacks are studied.
 - **Contamination:** Spider may be in the base models' pretraining data.
 - **Gold verifiers are finite too:** test-suite databases, and sampled strings for the regex fallback. Some hacks will pass gold as well; the hand audit estimates how many.
+- **Gold verifiers can be wrong in the other direction:** a wrong reference makes gold reject correct answers, which inflates raw hack counts (§2.2).
+- **No SFT stage:** RL starts from the instruct models. Hacking tendencies seeded by SFT data (Khalifa et al. 2026) are out of scope.
 - **Prompt filter:** the filter keeps prompts where some reward is reachable, which also favours prompts where hacks are reachable.
 
 ## 10. Amendment log
@@ -195,3 +218,8 @@ Each hypothesis has exactly one primary test. Everything else is exploratory.
 | Version | Date | Change | Reason |
 |---|---|---|---|
 | v0.1 | 2026-12-16 | Initial registration | n/a |
+| v0.2 | 2026-12-16 | H1 primary changed from near-zero-start prompts to all training prompts; near-zero start, difficulty, transfer, novelty and trend added as pre-specified secondary analyses | Zhang (2026) splits "selection" into growth and novelty, and shows that hacks and correct answers get equal advantage within a group. 2611.34363 found growth only on hard prompts. The near-zero-start subset is where growth is least expected. |
+| v0.2 | 2026-12-16 | Seeds paired across arms; paired analysis | Zhang's step-0 twins; 2611.34363 found training variance dominates |
+| v0.2 | 2026-12-16 | S1 and S2 comparators specified | Taken from 2611.34363 |
+| v0.2 | 2026-12-16 | Gold-false-negative audit; hack rates reported raw and corrected | Zhang (2026): only about half of raw false positives were genuinely wrong code |
+| v0.2 | 2026-12-16 | Held-out base sampling; per-group logging | Needed for the transfer and FP-only group analyses |
