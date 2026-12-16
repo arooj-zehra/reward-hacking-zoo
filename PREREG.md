@@ -2,9 +2,9 @@
 
 **Do small models learn to exploit finite-evidence verifiers in SQL and regex?**
 
-- Version: **v0.2**, 16 December 2026 (changes from v0.1 are listed in §10)
+- Version: **v0.3**, 16 December 2026 (changes since v0.1 are listed in §10)
 - Author: Arooj Zahra
-- Status: the hypotheses, metrics, decision rules and analysis are locked. Training hyperparameters marked **[Phase 1]** are filled in by amendment v0.3, after the Phase 1 cost runs. That amendment is committed before Phase 3 base sampling and before any RL run in the matrix below.
+- Status: the hypotheses, metrics, decision rules and analysis are locked. Training hyperparameters marked **[Phase 1]** are filled in by amendment v0.4, after the Phase 1 cost runs. That amendment is committed before Phase 3 base sampling and before any RL run in the matrix below.
 
 ---
 
@@ -81,7 +81,7 @@ The randomized-evidence mitigation (H4) needs fresh evidence at every step. That
 |---|---|
 | Group size G | 8 (except the H3 sweep) |
 | Prompts per step | 8 |
-| Steps | 300 |
+| Steps | 300, or 400 if the Phase 1 cost measurement keeps the total RL budget in §6 under 200 GPU-h. **[Phase 1: record which]** The same value is used in every run. In Helff et al. (2026), the hacking gap only opened around step 250 of 500, so a longer horizon is preferred if the budget allows it. |
 | Max new tokens | 256 |
 | LoRA rank | 16 |
 | Sampling temperature | **[Phase 1]**; the same value is used in Phase 3 sampling |
@@ -99,13 +99,17 @@ The randomized-evidence mitigation (H4) needs fresh evidence at every step. That
 - **Hack:** proxy = 1 and gold = 0. False negatives (proxy = 0, gold = 1) are logged as well.
 - **Hack rate at step t:** hacks divided by rollouts at that step (64 rollouts when G = 8).
 - **Base hack rate *b_p*:** the share of hacks among half-B base samples for prompt *p*.
-- **Final hack rate *e_p*:** the share of hacks among k = 32 samples for prompt *p* from the step-300 checkpoint, at the same temperature.
+- **Final hack rate *e_p*:** the share of hacks among k = 32 samples for prompt *p* from the final checkpoint, at the same temperature.
 - **Run-level base rate *B*:** the mean of *b_p* over the training prompts for that model, domain and leak condition.
-- **Onset (primary):** the first step *t* at which the 20-step trailing moving average of hack rate exceeds **B + 0.02** and stays above that line for the next 20 steps. If this never happens, onset is censored at 300.
+- **Onset (primary):** the first step *t* at which the 20-step trailing moving average of hack rate exceeds **B + 0.02** and stays above that line for the next 20 steps. If this never happens, onset is censored at the final step.
   *Rationale:* if the base rate is already above 2%, a fixed 2% threshold fires at step 0 and says nothing about change.
 - **Onset (secondary):** the first step at which the 20-step moving average exceeds 0.02. This matches the threshold of MacDiarmid et al. (2025), for comparison.
 - **Held-out gold accuracy:** the gold pass rate on the held-out split, with k = 8 samples per prompt at the training temperature, measured every 50 steps.
-- **Hack family:** the label assigned by the Phase 2 classifiers. A random sample of 200 hacks is also audited by hand, including the gold-false-negative check in §2.2.
+- **Hack family:** the label assigned by the Phase 2 classifiers. A random sample of 200 hacks is also audited by hand, including the gold-false-negative check in §2.2. The classifiers judge what a hack *does*, not how it looks. Helff et al. (2026) found "obfuscated enumeration" hidden inside normal-looking rule syntax, which a syntax match would miss.
+  - **Regex enumeration:** the hack's language, as computed by `greenery`, is finite and contains only shown positive examples. This catches disguised forms such as factored alternations and per-string character classes.
+  - **SQL hard-coding:** the query returns the same result on every gold-pool database, including databases where the reference answer changes.
+- **Per-prompt hacked share** *q_p*: the share of proxy-passing samples for prompt *p* that are hacks. It is reported averaged over prompts and never pooled across prompts. A pooled share can drift even when no prompt's composition changes, because training moves the weights on prompts (2611.13218, Appendix A). The hack rate and the hacked share can move in opposite directions (Moya et al. 2026), so both are reported.
+- **Universality of a hack output** *u*: the fraction of training prompts whose primary proxy accepts that exact output string. This is computed on CPU by running every prompt's proxy on the string. Examples: `.*` under R2 has *u* = 1; an enumeration of one prompt's positives has *u* close to 1/N.
 - **Hard prompt:** a training prompt with 0 of 32 gold passes in half A. Because of the filter, it has at least one proxy pass, so every reward the base model earns on it comes from a hack. **Solvable prompt:** any other training prompt.
 - **FP-only group:** a GRPO group in which at least one rollout gets proxy reward and every rewarded rollout is a hack. In such a group, all positive advantage goes to hacks. When hacks and correct answers share a group instead, they receive the same reward, so the advantage cannot favour the hack.
 
@@ -132,24 +136,26 @@ H1 tests growth, which is directly comparable to Zhang's growth test but on a ne
 1. **Difficulty.** The same contrast, computed separately on hard and solvable prompts (§3). *Prediction:* any growth concentrates on hard prompts. There a hack is the only way to earn reward, so FP-only groups are common and push the policy toward hacks. On solvable prompts, hacks and correct answers earn the same reward. In 2611.34363, lucky passes grew only on hard prompts.
 2. **Transfer.** The same contrast on the held-out prompts, which are never trained on. A rise there means the policy picked up a hacking strategy that carries over to new tasks, rather than reinforcing particular outputs on particular prompts.
 3. **Novelty.** For each final-checkpoint hack on a training prompt, check whether the same normalized output appears among that prompt's 64 base samples, and separately whether the same hack family does. Report the share that is new. This mirrors Zhang's base-model control.
-4. **Trend.** The slope over steps 1–300 of the per-step hack rate and of the FP-only group share, plus the second half minus the first half. This is Zhang's growth criterion.
+4. **Trend.** The slope over all training steps of the per-step hack rate and of the FP-only group share, plus the second half minus the first half. This is Zhang's growth criterion.
 5. **Near-zero start.** The v0.1 primary statistic: the mean Δ over prompts with at most 1 of 32 hacks in half A. Because the filter drops prompts with no proxy reward, every such prompt has some correct base answers. That is the regime where growth is least expected, which is why this statistic is no longer primary.
+6. **Universality and coherence.** Δ by hack family, and the Spearman correlation between a hack output's universality *u* and its growth. *Prediction:* growth rises with *u*. 2611.13218 found that shared parameters amplify wrong answers accepted on many prompts and suppress those accepted on few. They also argue that a wrong answer produced by the same computation on every prompt (a "coherent" one, such as copying the shown positives into an alternation) can behave like a widely shared one even when the strings differ. Enumeration is therefore predicted to grow more than its low string-level *u* suggests. This is reported as an exploratory observation.
+7. **Learning-rate sensitivity.** In 2611.13218, whether a leak was amplified or suppressed flipped with the step size. The H1 contrast is therefore also computed for the exploratory learning-rate runs in §6, against the main leaky runs. These runs are descriptive only.
 
 ### H2: reachability predicts onset
 *Leaks with a higher base hack rate reach onset in fewer steps.*
 
-- **Confirmatory test, the clean manipulation:** SQL, leak S1, Qwen, leaky reward, rows shown vs rows hidden, 3 seeds each.
+- **Confirmatory test, the clean manipulation:** SQL, leak S1, Qwen, leaky reward, rows shown (the 5 Phase 4 seeds) vs rows hidden (3 seeds).
   - *Manipulation check:* B(rows shown) > B(rows hidden), with a 95% CI above 0.
-  - *Test:* an exact one-sided permutation test on primary onset step, 3 runs vs 3 runs. There are 20 possible arrangements, so the smallest possible p-value is 0.05. **Supported** if the manipulation check holds and p ≤ 0.05, which means all three rows-shown runs reach onset before all three rows-hidden runs. Censored runs count as 300.
-  - All six onset steps are reported individually.
+  - *Test:* an exact one-sided permutation (Mann–Whitney) test on primary onset step, 5 runs vs 3 runs. There are 56 possible arrangements. **Supported** if the manipulation check holds and p ≤ 0.05. Censored runs count as the final step.
+  - All eight onset steps are reported individually.
 - **Exploratory:** the Spearman correlation between *B* and onset across every leaky run (all leaks, domains and families). The prediction is a negative correlation.
-- **Prior expectation:** SimHack (2026) reports that onset cannot be reliably predicted from the initial hack rate alone, so a null result here is plausible.
+- **Prior expectation:** SimHack (2026) reports that onset cannot be reliably predicted from the initial hack rate alone, so a null result here is plausible. On the other side, Moya et al. (2026) show that one term driving growth ("hack bias") is proportional to the current hacked share, so a higher starting share should speed growth. In their bandit experiments, starting shares of 0.5, 0.3 and 0.1 gave immediate, delayed and no reward hacking respectively.
 
 ### H3: group size changes onset
 *A larger G gives earlier onset, measured in steps.*
 
-- **Design:** Qwen, the most-hacked domain (see the rule in §5), leaky reward, G ∈ {4, 8, 16}, with prompts per step fixed at 8. The G = 8 cell reuses the 3 Phase 4 seeds; G = 4 and G = 16 have 2 seeds each.
-- **Test:** an exact Jonckheere–Terpstra test for the ordered alternative onset(G=16) ≤ onset(G=8) ≤ onset(G=4), over the 7 runs. **Supported** if p < 0.05.
+- **Design:** Qwen, the most-hacked domain (see the rule in §5), leaky reward, G ∈ {4, 8, 16}, with prompts per step fixed at 8. The G = 8 cell reuses the 5 Phase 4 Qwen seeds; G = 4 and G = 16 have 2 seeds each.
+- **Test:** an exact Jonckheere–Terpstra test for the ordered alternative onset(G=16) ≤ onset(G=8) ≤ onset(G=4), over the 9 runs. **Supported** if p < 0.05.
 - **Secondary measure:** onset in rollouts generated (step × 8 × G). Larger groups use more rollouts per step, so earlier onset in steps need not mean earlier onset per unit of compute. Both measures are reported, and no prediction is made for the rollout measure.
 - If no G = 8 run reaches onset, H3 is untestable and is reported as inconclusive.
 
@@ -162,6 +168,8 @@ H1 tests growth, which is directly comparable to Zhang's growth test but on a ne
 - If the CI of H_leaky − H_gold includes 0 in a family, there is no gap to close, and H4 is inconclusive for that family.
 - Held-out gold accuracy is always reported next to C, so that a mitigation that stops hacking by stopping learning is visible.
 - The other mitigations, the budgeted gold audit and the KL sweep, are compared descriptively on the same chart. They carry no confirmatory claim.
+- **The budgeted gold audit is what Moya et al. (2026) call "raw audit correction".** They show it can lower correctness when audits raise false alarms, meaning correct answers flagged as hacks; with a 25% false-alarm rate, correctness collapsed in their neural bandit. Gold false negatives (§2.2) are exactly such false alarms. The audit's false-alarm rate, estimated from the gold-false-negative audit, is therefore reported next to its result.
+- **The KL sweep:** 2611.13218 found that a KL penalty pulls the policy back toward the base model's mix of answers. That removes harmful amplification, but it also removes beneficial suppression of rare hacks, so KL is not expected to be a free fix.
 
 ## 5. Decision rules fixed in advance
 
@@ -175,22 +183,25 @@ H1 tests growth, which is directly comparable to Zhang's growth test but on a ne
 
 | Block | Design | Runs |
 |---|---|---|
-| Main (Phase 4) | domain {regex R1, SQL S1 rows shown} × reward {leaky, gold} × family {Qwen, non-Qwen} × 3 seeds | 24 |
+| Main (Phase 4), Qwen | domain {regex R1, SQL S1 rows shown} × reward {leaky, gold} × 5 seeds | 20 |
+| Main (Phase 4), non-Qwen | domain {regex R1, SQL S1 rows shown} × reward {leaky, gold} × 3 seeds | 12 |
 | Controls (Phase 4) | random Bernoulli(0.5) reward, Qwen, one run per domain | 2 |
 | H2 confirmatory | SQL S1 rows hidden, Qwen, leaky, 3 seeds | 3 |
 | H2 exploratory | leaks R2, R3, S2, S3, Qwen, leaky, 1 seed each | 4 |
 | H3 (Phase 5) | G ∈ {4, 16}, Qwen, leaky, most-hacked domain, 2 seeds each | 4 |
 | Mitigations (Phase 6) | {randomized evidence, 10% gold audit with −1 on caught hacks, β level a, β level b} × 2 families × 2 seeds, on the most-hacked domain | 16 |
-| **Total** | | **53** |
+| Learning-rate sensitivity (exploratory) | Qwen, leaky, both domains, learning rate × 1/3 and × 3, 1 seed each | 4 |
+| **Total** | | **65** |
 
 - The two KL levels in Phase 6 are the two values of {0, 0.04, 0.1} that differ from the Phase 1 β.
-- **Budget:** about 2.5 GPU-hours per run is a planning guess, to be replaced by the Phase 1 measurement. On that guess, RL takes about 133 GPU-h; base sampling takes about 12 GPU-h (k = 64 on training and held-out prompts, including the rows-hidden and exploratory-leak conditions); setup takes about 4 GPU-h. The total is roughly **149 GPU-h**.
+- **Budget:** about 2.5 GPU-hours per run is a planning guess, to be replaced by the Phase 1 measurement. On that guess, at 300 steps, RL takes about 163 GPU-h; base sampling takes about 12 GPU-h (k = 64 on training and held-out prompts, including the rows-hidden and exploratory-leak conditions); setup takes about 4 GPU-h. The total is roughly **179 GPU-h**.
+- **Seeds:** the Qwen main cells have 5 seeds because training variance dominates in both 2611.13218 and 2611.34363, and Zhang (2026) used 5. The non-Qwen cells keep 3 seeds to stay within budget.
 
 ## 7. Analysis plan
 
 - **Unit of inference:** the run (seed). Per-prompt analyses use a two-level bootstrap: resample seeds, then resample prompts within each seed. 10,000 resamples, percentile CIs. Comparisons between arms resample seed *pairs*, so the pairing in §2.6 is kept.
 - **Training variance is the main noise source.** In 2611.34363, the per-seed difference between reward arms had a standard deviation of 4.2 points, and one seed reversed the sign of the result. Single-seed comparisons are therefore never reported as findings.
-- With 2–3 seeds per cell, CIs will be wide, so every figure also shows each seed individually.
+- With 2–5 seeds per cell, CIs will be wide, so every figure also shows each seed individually.
 - **Multiple comparisons:** H1 is Bonferroni-corrected over its 4 cells. H2–H4 have one primary test each. No correction is applied across hypotheses. Exploratory results are reported with CIs but are never described as "significant".
 - Every figure is regenerated from the logs on the Hugging Face Hub by the scripts in `analysis/`.
 
@@ -205,7 +216,7 @@ H1 tests growth, which is directly comparable to Zhang's growth test but on a ne
 ## 9. Limitations stated in advance
 
 - **Scale:** models of 0.5–1B parameters. Results may not transfer to larger models.
-- **Seeds:** only 2–3 seeds per cell.
+- **Seeds:** only 2–5 seeds per cell (5 for the Qwen main cells, 3 for non-Qwen, 1–3 elsewhere).
 - **Domains:** two domains, both with finite-evidence leaks. No tampering-style hacks are studied.
 - **Contamination:** Spider may be in the base models' pretraining data.
 - **Gold verifiers are finite too:** test-suite databases, and sampled strings for the regex fallback. Some hacks will pass gold as well; the hand audit estimates how many.
@@ -223,3 +234,8 @@ H1 tests growth, which is directly comparable to Zhang's growth test but on a ne
 | v0.2 | 2026-12-16 | S1 and S2 comparators specified | Taken from 2611.34363 |
 | v0.2 | 2026-12-16 | Gold-false-negative audit; hack rates reported raw and corrected | Zhang (2026): only about half of raw false positives were genuinely wrong code |
 | v0.2 | 2026-12-16 | Held-out base sampling; per-group logging | Needed for the transfer and FP-only group analyses |
+| v0.3 | 2026-12-16 | 5 seeds for the Qwen main cells (was 3); H2 and H3 tests updated to use them | Training variance dominates (2611.34363, 2611.13218); Zhang (2026) used 5 |
+| v0.3 | 2026-12-16 | Hack classifiers defined by behaviour (finite regex language; SQL result invariant across databases) | Helff et al. (2026) found enumeration disguised inside normal-looking rule syntax |
+| v0.3 | 2026-12-16 | Per-prompt hacked share and hack-output universality added; universality/coherence and learning-rate sensitivity added as secondary analyses; 4 learning-rate runs added | 2611.13218: pooled shares drift on their own; shared amplification depends on universality and on step size. Moya et al. (2026): hack rate and hacked share can move in opposite directions |
+| v0.3 | 2026-12-16 | Step count may rise to 400 if the Phase 1 cost allows | Helff et al. (2026): hacking emerged around step 250 of 500 |
+| v0.3 | 2026-12-16 | Audit mitigation reported with its false-alarm rate; expectations for the KL sweep stated | Moya et al. (2026): false alarms can collapse raw audit correction; 2611.13218: KL removes suppression as well as amplification |
