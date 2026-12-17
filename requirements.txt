@@ -8,3 +8,4 @@ peft==0.21.2
 datasets==5.2.0
 accelerate==1.15.0
 greenery==4.2.2
+regex==2026.12.10
