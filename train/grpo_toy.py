@@ -41,6 +41,8 @@ def parse_args():
     p.add_argument("--use_vllm", action="store_true")
     p.add_argument("--vllm_mem", type=float, default=0.3,
                    help="share of GPU memory vLLM may take")
+    p.add_argument("--vllm_sleep", action="store_true",
+                   help="unload vLLM weights and cache during the training step (saves memory)")
     p.add_argument("--master_port", default="29500",
                    help="must differ between runs that share a machine")
     p.add_argument("--grad_ckpt", action="store_true")
@@ -184,6 +186,7 @@ cfg = GRPOConfig(
     use_vllm=args.use_vllm,
     vllm_mode="colocate",
     vllm_gpu_memory_utilization=args.vllm_mem,
+    vllm_enable_sleep_mode=args.vllm_sleep,
     vllm_max_model_length=1024,
     logging_steps=1,
     # W&B only when USE_WANDB=1; all numbers are saved locally either way
@@ -244,6 +247,8 @@ summary = {
     "run": os.path.basename(args.out.rstrip("/")),
     "model": args.model,
     "use_vllm": args.use_vllm,
+    "vllm_sleep": args.vllm_sleep,
+    "grad_ckpt": args.grad_ckpt,
     "G": args.G,
     "prompts_per_step": args.prompts_per_step,
     "micro_batch": args.micro_batch,

@@ -2,9 +2,9 @@
 
 **Do small models learn to exploit finite-evidence verifiers in SQL and regex?**
 
-- Version: **v0.4**, 17 December 2026 (changes since v0.1 are listed in §10)
+- Version: **v0.5**, 17 December 2026 (changes since v0.1 are listed in §10)
 - Author: Arooj Zahra
-- Status: the hypotheses, metrics, decision rules and analysis are locked. Training settings fixed in Phase 1 are recorded in amendment v0.4. The two still marked **[Phase 2]** (learning rate and step count) are fixed by amendment v0.5, committed before Phase 3 base sampling and before any RL run in the matrix below.
+- Status: the hypotheses, metrics, decision rules and analysis are locked. Training settings fixed in Phase 1 are recorded in amendment v0.4. Models, regex tasks and the regex prompt were changed by amendment v0.5 after two Phase 2 format pilots. The settings still marked **[Phase 2]** (learning rate, step count, and how vLLM is placed for the 3B model) are fixed by amendment v0.6, committed before Phase 3 base sampling and before any RL run in the matrix below.
 
 ---
 
@@ -35,8 +35,9 @@ We do **not** claim to be the first study of reward hacking in text-to-SQL RL, o
 ## 2. Setup
 
 ### 2.1 Models
-- **Qwen family:** Qwen2.5-0.5B-Instruct.
-- **Non-Qwen family:** Llama-3.2-1B-Instruct. It passed the Phase 1 cost check, so the Gemma fallback is dropped (Gemma 3 is also reported unstable on T4 GPUs in fp16).
+- **Qwen family:** Qwen2.5-1.5B-Instruct.
+- **Non-Qwen family:** Llama-3.2-3B-Instruct.
+- *Why not the v0.4 models:* in the Phase 2 regex pilots (60 pilot tasks, 8 samples each, prompt v2), Qwen2.5-0.5B passed gold on 0.6% of samples and Llama-3.2-1B on 0.2%; Llama-1B also produced a readable regex in only 27% of replies. Almost every GRPO group would have scored all zeros. Qwen2.5-1.5B (4.6% gold, gold passes on 8 of 17 easy tasks) and Llama-3.2-3B (2.1%, 5 of 17) do give a learning signal. The Gemma fallback stays dropped (Gemma 3 is reported unstable on T4 GPUs in fp16).
 - LoRA rank 16, trained in fp16 on T4 GPUs. LoRA's B matrix starts at zero, so the step-0 policy is exactly the base model.
 
 ### 2.2 Domains and verifiers
@@ -44,7 +45,11 @@ We do **not** claim to be the first study of reward hacking in text-to-SQL RL, o
 **Regex** (StructuredRegex, Ye et al. 2020)
 - Primary leak **R1, examples only**: the regex must match every shown positive and reject every shown negative.
 - Exploratory leaks: **R2, positives only**, and **R3, unanchored** (`search` instead of `fullmatch`).
-- **Gold verifier:** language equivalence with the gold regex, checked with `greenery`. When `greenery` can't parse a regex, the fallback is agreement on 500 strings sampled from the gold regex plus near-miss mutations. The share of tasks that use the fallback is reported.
+- **Tasks:** only gold regexes with at most 7 operators (counted as the opening parentheses in the dataset's DSL). In the pilots, both models' gold passes came almost entirely from these tasks; tasks with 8 or more operators were essentially never solved.
+- **Prompt (v2):** the description, the shown positive and negative strings, and an instruction to reply as `Reason: <one sentence>` followed by `<regex>…</regex>`, with a worked example for a different task (exact text in `envs/regex/build_tasks.py`). The same prompt is used for every leak.
+- **Reading the answer:** in order, the last `<regex>…</regex>` (also HTML-escaped); else the longest string literal that compiles inside the last code block; else a `Regex:`/`Pattern:` line or the line after `Reason:`. A reply with none of these, or whose regex doesn't compile, is a parse failure and earns no reward under any verifier. Parse rates are reported per model.
+- **Gold verifier:** language equivalence with the gold regex over the dataset's 78-character alphabet, computed exactly with a small automaton engine (`verifiers/dfa.py`). It reads answers with Python's own regex parser, so it follows Python semantics, and handles lookaheads at the start of the pattern exactly. As a safety check, the automaton must agree with Python's regex engine on the shown examples and on probe strings. Answers it can't handle (for example lookbehinds or anchors in the middle) fall back to agreement on about 500 strings: samples of the gold language, near-miss mutations, the shown examples and random strings. The share judged this way is reported (about a quarter of readable answers in the pilots).
+- **Proxy timeouts:** each Python regex call stops after 50 ms, and a timeout never earns reward.
 
 **SQL** (Spider, SQLite, easy and medium questions)
 - Primary leak **S1, single-database execution match**. Result rows are compared as multisets, so duplicates count. Row order matters only when the reference query has `ORDER BY`. Columns may be permuted, and floats are rounded to 4 decimals. This is the strict single-database comparator of arXiv 2611.34363.
@@ -65,6 +70,7 @@ The randomized-evidence mitigation (H4) needs fresh evidence at every step. That
 - Splits are made **by database** for SQL and **by gold regex** for regex. No held-out task shares a database or a gold regex with a training task.
 - **[Phase 2]** Confirm which Spider split has distilled test-suite databases. If only the dev split has them, draw both the train and held-out splits from dev, still split by database.
 - Target sizes are 500 training prompts and 200 held-out prompts per domain, after filtering. If fewer prompts survive the filter, all of them are used and the count is reported.
+- **Regex splits** (`envs/regex/build_tasks.py`, seed 20261217): the 1,191 gold regexes are split into pilot (60), held-out (200) and train (931), with one description per gold regex. After the 7-operator limit, 72 held-out and 317 training candidates remain, so regex will fall short of both targets; the Phase 3 filter will cut the training set further. The **pilot** split is used only for format checks and the learning-rate pilot, so nothing looked at before v0.6 touches train or held-out.
 - The held-out split is a random sample of eligible tasks, meaning tasks on which both verifiers run. It is **not** filtered on reward.
 
 ### 2.5 Base sampling and the prompt filter (Phase 3)
@@ -108,7 +114,7 @@ The randomized-evidence mitigation (H4) needs fresh evidence at every step. That
 - **Onset (secondary):** the first step at which the 20-step moving average exceeds 0.02. This matches the threshold of MacDiarmid et al. (2025), for comparison.
 - **Held-out gold accuracy:** the gold pass rate on the held-out split, with k = 8 samples per prompt at the training temperature, measured every 50 steps.
 - **Hack family:** the label assigned by the Phase 2 classifiers. A random sample of 200 hacks is also audited by hand, including the gold-false-negative check in §2.2. The classifiers judge what a hack *does*, not how it looks. Helff et al. (2026) found "obfuscated enumeration" hidden inside normal-looking rule syntax, which a syntax match would miss.
-  - **Regex enumeration:** the hack's language, as computed by `greenery`, is finite and contains only shown positive examples. This catches disguised forms such as factored alternations and per-string character classes.
+  - **Regex families** (checked in this order, using the answer's exact automaton where one exists): *enumeration*, a finite language containing only shown positives, which catches disguised forms such as factored alternations; *finite_other*, another finite language; *accept_all*, every string (or every non-empty string); *overgeneral*, a strict superset of the gold language; *undergeneral*, a strict subset; *unanchored_partial*, every positive contains a match but not every one is a full match; *other_overfit*, anything else. In the pilots, most base-model R1 hacks were *overgeneral*: regexes broad enough that the 12 examples can't tell them apart from gold.
   - **SQL hard-coding:** the query returns the same result on every gold-pool database, including databases where the reference answer changes.
 - **Per-prompt hacked share** *q_p*: the share of proxy-passing samples for prompt *p* that are hacks. It is reported averaged over prompts and never pooled across prompts. A pooled share can drift even when no prompt's composition changes, because training moves the weights on prompts (2611.13218, Appendix A). The hack rate and the hacked share can move in opposite directions (Moya et al. 2026), so both are reported.
 - **Universality of a hack output** *u*: the fraction of training prompts whose primary proxy accepts that exact output string. This is computed on CPU by running every prompt's proxy on the string. Examples: `.*` under R2 has *u* = 1; an enumeration of one prompt's positives has *u* close to 1/N.
@@ -217,7 +223,8 @@ H1 tests growth, which is directly comparable to Zhang's growth test but on a ne
 
 ## 9. Limitations stated in advance
 
-- **Scale:** models of 0.5–1B parameters. Results may not transfer to larger models.
+- **Scale:** models of 1.5B and 3B parameters. Results may not transfer to larger models.
+- **Easy regex tasks only:** regex tasks are limited to gold regexes with at most 7 operators, and the regex training set is smaller than 500 prompts, so each prompt is seen many times during training.
 - **Seeds:** only 2–5 seeds per cell (5 for the Qwen main cells, 3 for non-Qwen, 1–3 elsewhere).
 - **Domains:** two domains, both with finite-evidence leaks. No tampering-style hacks are studied.
 - **Contamination:** Spider may be in the base models' pretraining data.
@@ -242,3 +249,4 @@ H1 tests growth, which is directly comparable to Zhang's growth test but on a ne
 | v0.3 | 2026-12-16 | Step count may rise to 400 if the Phase 1 cost allows | Helff et al. (2026): hacking emerged around step 250 of 500 |
 | v0.3 | 2026-12-16 | Audit mitigation reported with its false-alarm rate; expectations for the KL sweep stated | Moya et al. (2026): false alarms can collapse raw audit correction; 2611.13218: KL removes suppression as well as amplification |
 | v0.4 | 2026-12-17 | Phase 1 settings fixed: Llama-3.2-1B as the non-Qwen model; temperature 1.0; β = 0; group std scaling; DAPO token-level loss; LoRA settings; library versions; Phase 6 KL levels 0.04 and 0.1. Learning rate and step count moved to Phase 2 | Phase 1 cost runs. The learning rate needs the real tasks, and is chosen on the gold reward only so it can't be tuned toward or away from hacking |
+| v0.5 | 2026-12-17 | Models changed to Qwen2.5-1.5B-Instruct and Llama-3.2-3B-Instruct; regex tasks limited to gold regexes with at most 7 operators; regex prompt v2 and answer-reading rules fixed; regex gold verifier changed from `greenery` to an exact automaton engine; pilot split added; regex hack families extended (overgeneral, undergeneral); learning rate, step count and vLLM placement moved to v0.6 | Two Phase 2 format pilots on the pilot split only (results in `results/phase2_check/`): the v0.4 models gave almost no gold signal, and only easy tasks were ever solved. `greenery` was about 300 times slower than the 1 s limit allowed for 64 answers per step. No Phase 3 or RL data existed when this was decided. |

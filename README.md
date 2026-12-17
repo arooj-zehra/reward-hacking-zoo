@@ -6,7 +6,7 @@
 
 ## What this is
 
-This project trains small language models with GRPO (Qwen2.5-0.5B-Instruct and a ~1B non-Qwen model) on two tasks:
+This project trains small language models with GRPO (Qwen2.5-1.5B-Instruct and Llama-3.2-3B-Instruct) on two tasks:
 - **text-to-SQL** (Spider);
 - **regex synthesis** (StructuredRegex).
 
