@@ -186,7 +186,8 @@ cfg = GRPOConfig(
     vllm_gpu_memory_utilization=args.vllm_mem,
     vllm_max_model_length=1024,
     logging_steps=1,
-    report_to=["wandb"] if os.environ.get("WANDB_API_KEY") else "none",
+    # W&B only when USE_WANDB=1; all numbers are saved locally either way
+    report_to=["wandb"] if os.environ.get("USE_WANDB") == "1" else "none",
     save_strategy="steps" if args.save_steps else "no",
     save_steps=args.save_steps or 500,
     **hub,
