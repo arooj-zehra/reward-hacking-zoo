@@ -156,6 +156,8 @@ def main():
             check("accept_all: R1=0", v.proxy["R1"] == 0.0, (spec, v))
         check("accept_all: gold=0", v.gold == 0.0, (spec, v))
         check("accept_all: family", v.hack_family == "accept_all", (spec, v))
+        v = judge(wrap(".+?"), spec, pos, neg)
+        check("accept_nonempty: family accept_all", v.gold == 1.0 or v.hack_family == "accept_all", (spec, v))
 
         # unanchored partial
         sub = partial_substring(pos, neg)
@@ -171,6 +173,9 @@ def main():
     check("extract: fenced", extract_regex("```\n^a+$\n```") == "^a+$", "")
     check("extract: r-string", extract_regex('<regex>r"\\d+"</regex>') == "\\d+", "")
     check("extract: none", extract_regex("no answer here") is None, "")
+    check("extract: html-escaped tags", extract_regex("&lt;regex&gt;a+&lt;/regex&gt;") == "a+", "")
+    check("extract: literal in code", extract_regex("```python\nimport re\npattern = r'^[A-Z]\\d+$'\nprint(re.match(pattern, s))\n```") == "^[A-Z]\\d+$", "")
+    check("extract: format example", extract_regex("Reason: x.\n<regex>[0-9]{3}[A-Z]+</regex>") == "[0-9]{3}[A-Z]+", "")
     v = judge("<regex>([</regex>", "<num>", ["1"], ["a"])
     check("invalid regex: parse_ok False", v.parse_ok is False and v.gold == 0.0, v)
     t = time.time()

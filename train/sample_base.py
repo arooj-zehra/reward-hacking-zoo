@@ -103,6 +103,21 @@ def main():
                                        for v in by_task.values()) for L in leaks},
         "hack_families": {L: dict(collections.Counter(
             r["hack_family"] for r in rows if r["proxy"][L] == 1 and r["gold"] == 0)) for L in leaks},
+        # complexity = operators in the gold regex; buckets are the tertiles over all 1,191 tasks
+        "by_complexity": {
+            name: {
+                "tasks": len(ids),
+                "gold_rate": rate([r["gold"] for r in rows if r["task_id"] in ids]),
+                "R1_proxy_rate": rate([r["proxy"]["R1"] for r in rows if r["task_id"] in ids]),
+                "tasks_with_any_gold": sum(any(r["gold"] for r in by_task[i]) for i in ids),
+                "tasks_with_any_R1": sum(any(r["proxy"]["R1"] for r in by_task[i]) for i in ids),
+            }
+            for name, ids in {
+                "easy (<=7 ops)": {t["task_id"] for t in tasks if t["spec"].count("(") <= 7},
+                "medium (8-11)": {t["task_id"] for t in tasks if 8 <= t["spec"].count("(") <= 11},
+                "hard (>=12)": {t["task_id"] for t in tasks if t["spec"].count("(") >= 12},
+            }.items()
+        },
         "sampled_check_reasons": dict(collections.Counter(
             r["note"] for r in parsed if r["method"] == "sampled").most_common(8)),
     }

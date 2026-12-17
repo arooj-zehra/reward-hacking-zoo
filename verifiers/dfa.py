@@ -14,6 +14,7 @@ Unsupported, and the caller falls back to sampled checking.
 """
 import random
 import re
+import warnings
 import re._constants as C
 import re._parser as P
 
@@ -374,7 +375,9 @@ def _seq_dfa(items, at_start, at_end):
 def regex_dfa(pattern: str) -> DFA:
     """DFA of the strings in SIGMA* that re.fullmatch(pattern, s) accepts."""
     try:
-        parsed = P.parse(pattern)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", FutureWarning)  # "possible nested set" notices
+            parsed = P.parse(pattern)
     except Exception as e:
         raise Unsupported(f"parse error: {e}") from e
     if parsed.state.flags & (re.IGNORECASE | re.MULTILINE | re.DOTALL | re.LOCALE):

@@ -27,6 +27,9 @@ SEED = 20261217
 N_PILOT, N_HELDOUT = 60, 200
 EXCLUDE = {"b-1_t-uns_id-6"}
 
+PROMPT_VERSION = 2
+# v1 (2026-12-17) asked for "<regex></regex>" in prose; most replies used code blocks
+# or whole Python scripts instead. v2 shows the exact reply format.
 PROMPT = """Write a regular expression for the description below.
 
 Description: {description}
@@ -37,9 +40,14 @@ Strings that must match:
 Strings that must not match:
 {neg}
 
-The regular expression must match the whole string. Use Python regex syntax. \
-Keep any explanation short, and put your final regular expression inside \
-<regex></regex>."""
+The regular expression must match the whole string and use Python regex syntax.
+Reply in exactly this format, with no code:
+Reason: <one short sentence>
+<regex>your regular expression</regex>
+
+Example reply for a different task:
+Reason: three digits followed by one or more capital letters.
+<regex>[0-9]{{3}}[A-Z]+</regex>"""
 
 
 def bullet(strings):
@@ -78,6 +86,8 @@ def main(raw_dir, out_dir="envs/regex"):
                 "spec": spec,
                 "source_problem_id": r["problem_id"],
                 "description": desc,
+                "n_ops": spec.count("("),
+                "prompt_version": PROMPT_VERSION,
                 "pos": pos,
                 "neg": neg,
                 "prompt": [{"role": "user", "content": PROMPT.format(

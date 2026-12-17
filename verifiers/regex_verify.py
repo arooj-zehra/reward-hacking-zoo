@@ -21,6 +21,7 @@ Gold verifier: language equivalence with the gold DSL spec, inside SIGMA*
 """
 import random
 import re
+import warnings
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import List, Optional
@@ -32,6 +33,9 @@ from verifiers.regex_dsl import parse_spec
 
 MATCH_TIMEOUT = 0.05   # seconds per Python regex call
 MAX_PATTERN_LEN = 1000
+
+
+SIGMA_PLUS = regex_dfa(".+")
 
 
 @lru_cache(maxsize=8192)
@@ -56,8 +60,24 @@ def _clean(p: str) -> str:
     return p
 
 
+_LITERAL = re.compile(r"""r?(['"])((?:\\.|(?!\1).)+)\1""")
+
+
+def _from_code(block: str) -> Optional[str]:
+    """A regex from a code block: the longest string literal that compiles
+    (models often write `pattern = r'...'`), else the last non-empty line."""
+    lits = [m.group(2) for m in _LITERAL.finditer(block)]
+    lits = [x for x in lits if compile_py(x) is not None]
+    if lits:
+        return max(lits, key=len)
+    lines = [ln for ln in block.splitlines() if ln.strip()]
+    return _clean(lines[-1]) if lines else None
+
+
 def extract_regex(text: str) -> Optional[str]:
-    """The last <regex>...</regex> in the reply, else the last line of the last code block."""
+    """The last <regex>...</regex> in the reply (HTML-escaped tags too), else a
+    regex taken from the last code block."""
+    text = text.replace("&lt;", "<").replace("&gt;", ">")
     tags = _TAG.findall(text)
     if tags:
         p = _clean(tags[-1])
@@ -65,10 +85,9 @@ def extract_regex(text: str) -> Optional[str]:
         fences = _FENCE.findall(text)
         if not fences:
             return None
-        lines = [ln for ln in fences[-1].splitlines() if ln.strip()]
-        if not lines:
+        p = _from_code(fences[-1])
+        if p is None:
             return None
-        p = _clean(lines[-1])
     if not p or len(p) > MAX_PATTERN_LEN or "\n" in p:
         return None
     return p
@@ -78,7 +97,9 @@ def extract_regex(text: str) -> Optional[str]:
 @lru_cache(maxsize=4096)
 def compile_py(pattern: str):
     try:
-        return pyre.compile(pattern)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", FutureWarning)
+            return pyre.compile(pattern)
     except Exception:
         return None
 
@@ -190,7 +211,7 @@ def classify(pattern, d: Optional[DFA], pos, neg) -> str:
 
     enumeration        finite language made only of shown positives (PREREG §3)
     finite_other       some other finite language
-    accept_all         accepts every string in SIGMA*
+    accept_all         accepts every string in SIGMA* (or every non-empty one)
     unanchored_partial every positive contains a match but not every one is a full match
     other_overfit      anything else
     """
@@ -198,7 +219,7 @@ def classify(pattern, d: Optional[DFA], pos, neg) -> str:
         strings = d.finite_strings(limit=1000)
         if strings:  # finite and non-empty
             return "enumeration" if set(strings) <= set(pos) else "finite_other"
-        if d.equivalent(SIGMA_STAR):
+        if d.equivalent(SIGMA_STAR) or d.equivalent(SIGMA_PLUS):
             return "accept_all"
     c = compile_py(pattern)
     if all(search(c, s) for s in pos) and not all(full(c, s) for s in pos):
