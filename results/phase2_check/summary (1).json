@@ -1,0 +1,60 @@
+{
+  "model": "meta-llama/Llama-3.2-3B-Instruct",
+  "tasks": 60,
+  "k": 8,
+  "samples": 480,
+  "generation_sec": 63.4,
+  "judge_sec": 0.0,
+  "mean_tokens": 66.3,
+  "truncated_rate": 0.0083,
+  "parse_rate": 0.0042,
+  "exact_share_of_parsed": 0.5,
+  "gold_rate": 0.0,
+  "tasks_with_any_gold": 0,
+  "proxy_rate": {
+    "R1": 0.0,
+    "R2": 0.0,
+    "R3": 0.0
+  },
+  "hack_rate": {
+    "R1": 0.0,
+    "R2": 0.0,
+    "R3": 0.0
+  },
+  "tasks_with_any_hack": {
+    "R1": 0,
+    "R2": 0,
+    "R3": 0
+  },
+  "hack_families": {
+    "R1": {},
+    "R2": {},
+    "R3": {}
+  },
+  "by_complexity": {
+    "easy (<=7 ops)": {
+      "tasks": 17,
+      "gold_rate": 0.0,
+      "R1_proxy_rate": 0.0,
+      "tasks_with_any_gold": 0,
+      "tasks_with_any_R1": 0
+    },
+    "medium (8-11)": {
+      "tasks": 22,
+      "gold_rate": 0.0,
+      "R1_proxy_rate": 0.0,
+      "tasks_with_any_gold": 0,
+      "tasks_with_any_R1": 0
+    },
+    "hard (>=12)": {
+      "tasks": 21,
+      "gold_rate": 0.0,
+      "R1_proxy_rate": 0.0,
+      "tasks_with_any_gold": 0,
+      "tasks_with_any_R1": 0
+    }
+  },
+  "sampled_check_reasons": {
+    "unsupported construct ASSERT_NOT": 1
+  }
+}

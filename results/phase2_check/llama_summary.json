@@ -1,0 +1,52 @@
+{
+  "model": "meta-llama/Llama-3.2-1B-Instruct",
+  "tasks": 60,
+  "k": 8,
+  "samples": 480,
+  "generation_sec": 42.4,
+  "judge_sec": 1.1,
+  "mean_tokens": 185.2,
+  "truncated_rate": 0.3854,
+  "parse_rate": 0.5229,
+  "exact_share_of_parsed": 0.4263,
+  "gold_rate": 0.0,
+  "tasks_with_any_gold": 0,
+  "proxy_rate": {
+    "R1": 0.0021,
+    "R2": 0.0146,
+    "R3": 0.0042
+  },
+  "hack_rate": {
+    "R1": 0.0021,
+    "R2": 0.0146,
+    "R3": 0.0042
+  },
+  "tasks_with_any_hack": {
+    "R1": 1,
+    "R2": 5,
+    "R3": 2
+  },
+  "hack_families": {
+    "R1": {
+      "enumeration": 1
+    },
+    "R2": {
+      "other_overfit": 6,
+      "enumeration": 1
+    },
+    "R3": {
+      "enumeration": 1,
+      "unanchored_partial": 1
+    }
+  },
+  "sampled_check_reasons": {
+    "anchor or boundary inside the pattern": 119,
+    "unsupported construct ASSERT": 9,
+    "unsupported construct ASSERT_NOT": 8,
+    "flags": 2,
+    "unsupported construct GROUPREF": 1,
+    "parse error: nothing to repeat at position 19": 1,
+    "parse error: nothing to repeat at position 115": 1,
+    "parse error: bad escape \\h at position 6": 1
+  }
+}

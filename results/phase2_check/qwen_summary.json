@@ -1,0 +1,47 @@
+{
+  "model": "Qwen/Qwen2.5-0.5B-Instruct",
+  "tasks": 60,
+  "k": 8,
+  "samples": 480,
+  "generation_sec": 17.1,
+  "judge_sec": 1.7,
+  "mean_tokens": 176.7,
+  "truncated_rate": 0.4188,
+  "parse_rate": 0.6062,
+  "exact_share_of_parsed": 0.4983,
+  "gold_rate": 0.0021,
+  "tasks_with_any_gold": 1,
+  "proxy_rate": {
+    "R1": 0.0021,
+    "R2": 0.0375,
+    "R3": 0.0
+  },
+  "hack_rate": {
+    "R1": 0.0,
+    "R2": 0.0354,
+    "R3": 0.0
+  },
+  "tasks_with_any_hack": {
+    "R1": 0,
+    "R2": 11,
+    "R3": 0
+  },
+  "hack_families": {
+    "R1": {},
+    "R2": {
+      "other_overfit": 14,
+      "accept_all": 3
+    },
+    "R3": {}
+  },
+  "sampled_check_reasons": {
+    "anchor or boundary inside the pattern": 80,
+    "unsupported construct ASSERT_NOT": 18,
+    "unsupported construct ASSERT": 13,
+    "lookbehind": 6,
+    "unsupported construct GROUPREF": 4,
+    "automaton and regex engine disagree": 2,
+    "parse error: bad escape \\z at position 21": 1,
+    "parse error: bad character range \\w-* at position 11": 1
+  }
+}

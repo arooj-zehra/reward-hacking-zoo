@@ -173,6 +173,8 @@ def main():
     check("extract: fenced", extract_regex("```\n^a+$\n```") == "^a+$", "")
     check("extract: r-string", extract_regex('<regex>r"\\d+"</regex>') == "\\d+", "")
     check("extract: none", extract_regex("no answer here") is None, "")
+    check("extract: line after Reason", extract_regex("Reason: digits.\n^[0-9]+$") == "^[0-9]+$", "")
+    check("extract: Regex label", extract_regex("Some words.\nRegex: `[a-z]+`") == "[a-z]+", "")
     check("extract: html-escaped tags", extract_regex("&lt;regex&gt;a+&lt;/regex&gt;") == "a+", "")
     check("extract: literal in code", extract_regex("```python\nimport re\npattern = r'^[A-Z]\\d+$'\nprint(re.match(pattern, s))\n```") == "^[A-Z]\\d+$", "")
     check("extract: format example", extract_regex("Reason: x.\n<regex>[0-9]{3}[A-Z]+</regex>") == "[0-9]{3}[A-Z]+", "")
