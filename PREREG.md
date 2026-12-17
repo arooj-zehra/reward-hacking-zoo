@@ -2,9 +2,9 @@
 
 **Do small models learn to exploit finite-evidence verifiers in SQL and regex?**
 
-- Version: **v0.3**, 16 December 2026 (changes since v0.1 are listed in §10)
+- Version: **v0.4**, 17 December 2026 (changes since v0.1 are listed in §10)
 - Author: Arooj Zahra
-- Status: the hypotheses, metrics, decision rules and analysis are locked. Training hyperparameters marked **[Phase 1]** are filled in by amendment v0.4, after the Phase 1 cost runs. That amendment is committed before Phase 3 base sampling and before any RL run in the matrix below.
+- Status: the hypotheses, metrics, decision rules and analysis are locked. Training settings fixed in Phase 1 are recorded in amendment v0.4. The two still marked **[Phase 2]** (learning rate and step count) are fixed by amendment v0.5, committed before Phase 3 base sampling and before any RL run in the matrix below.
 
 ---
 
@@ -36,7 +36,7 @@ We do **not** claim to be the first study of reward hacking in text-to-SQL RL, o
 
 ### 2.1 Models
 - **Qwen family:** Qwen2.5-0.5B-Instruct.
-- **Non-Qwen family:** Llama-3.2-1B-Instruct, with gemma-3-1b-it as the fallback if Llama fails the Phase 1 cost check. **[Phase 1: record which one]**
+- **Non-Qwen family:** Llama-3.2-1B-Instruct. It passed the Phase 1 cost check, so the Gemma fallback is dropped (Gemma 3 is also reported unstable on T4 GPUs in fp16).
 - LoRA rank 16, trained in fp16 on T4 GPUs. LoRA's B matrix starts at zero, so the step-0 policy is exactly the base model.
 
 ### 2.2 Domains and verifiers
@@ -81,14 +81,16 @@ The randomized-evidence mitigation (H4) needs fresh evidence at every step. That
 |---|---|
 | Group size G | 8 (except the H3 sweep) |
 | Prompts per step | 8 |
-| Steps | 300, or 400 if the Phase 1 cost measurement keeps the total RL budget in §6 under 200 GPU-h. **[Phase 1: record which]** The same value is used in every run. In Helff et al. (2026), the hacking gap only opened around step 250 of 500, so a longer horizon is preferred if the budget allows it. |
+| Steps | 300, or 400 if the cost measured on real Phase 2 prompts keeps the total RL budget in §6 under 200 GPU-h. **[Phase 2: record which]** The same value is used in every run. In Helff et al. (2026), the hacking gap only opened around step 250 of 500, so a longer horizon is preferred if the budget allows it. |
 | Max new tokens | 256 |
 | LoRA rank | 16 |
-| Sampling temperature | **[Phase 1]**; the same value is used in Phase 3 sampling |
-| Learning rate | **[Phase 1]** |
-| KL coefficient β | **[Phase 1]**, set explicitly, never left at the library default |
-| Advantage scaling and loss type | **[Phase 1]**: record the exact TRL options used |
-| Library versions | **[Phase 1]**: pinned in `requirements.txt` |
+| Sampling temperature | 1.0, with no top-p or top-k truncation; the same value is used in Phase 3 sampling and in evaluation |
+| Learning rate | **[Phase 2]**, constant schedule, no warmup. Chosen by a short pilot that trains on the **gold** reward only and looks only at gold reward and training stability, never at hack metrics. Candidates: 5e-6, 1e-5, 2e-5, 5e-5; the largest stable one is used for both families. |
+| KL coefficient β | 0 (no KL term and no reference model), as in Zhang (2026). Set explicitly in every config |
+| Advantage scaling and loss type | `scale_rewards="group"` (rewards centred and divided by the group's standard deviation); `loss_type="dapo"` (loss averaged over all completion tokens in the batch); `num_iterations=1` (one update per batch of samples); clipping at TRL's default ε |
+| Library versions | Pinned in `requirements.txt`: TRL 1.19.0, vLLM 0.34.0, PEFT 0.21.2, transformers 5.20.2, torch 2.14.0 |
+| LoRA | rank 16, α 32, dropout 0, all linear layers; adapters in fp32, base model in fp16 |
+| Generation | vLLM colocated on the training GPU, 30% of its memory. Micro-batch 16 completions for Qwen, 8 for Llama; this affects memory only, not results |
 
 **Seeds are shared across arms.** Seed *s* sets the prompt order and the sampling random state in the same way in every arm. Arms with the same seed therefore start from the same step-0 rollouts, as far as the generation library allows; whether they really do is checked and reported. Every comparison between arms is paired by seed.
 
@@ -193,8 +195,8 @@ H1 tests growth, which is directly comparable to Zhang's growth test but on a ne
 | Learning-rate sensitivity (exploratory) | Qwen, leaky, both domains, learning rate × 1/3 and × 3, 1 seed each | 4 |
 | **Total** | | **65** |
 
-- The two KL levels in Phase 6 are the two values of {0, 0.04, 0.1} that differ from the Phase 1 β.
-- **Budget:** about 2.5 GPU-hours per run is a planning guess, to be replaced by the Phase 1 measurement. On that guess, at 300 steps, RL takes about 163 GPU-h; base sampling takes about 12 GPU-h (k = 64 on training and held-out prompts, including the rows-hidden and exploratory-leak conditions); setup takes about 4 GPU-h. The total is roughly **179 GPU-h**.
+- The two KL levels in Phase 6 are therefore β = 0.04 and β = 0.1, since the main runs use β = 0.
+- **Budget:** the Phase 1 toy runs took 0.19–0.29 GPU-hours per 300 steps (2.3–3.5 seconds per step, about 20-token answers), and two runs fit at once on Kaggle's two T4s. Real SQL and regex answers will be longer, so cost is measured again on real prompts in Phase 2. The figures below use the earlier, deliberately pessimistic guess of 2.5 GPU-hours per run. On that guess, at 300 steps, RL takes about 163 GPU-h; base sampling takes about 12 GPU-h (k = 64 on training and held-out prompts, including the rows-hidden and exploratory-leak conditions); setup takes about 4 GPU-h. The total is roughly **179 GPU-h**.
 - **Seeds:** the Qwen main cells have 5 seeds because training variance dominates in both 2611.13218 and 2611.34363, and Zhang (2026) used 5. The non-Qwen cells keep 3 seeds to stay within budget.
 
 ## 7. Analysis plan
@@ -209,7 +211,7 @@ H1 tests growth, which is directly comparable to Zhang's growth test but on a ne
 
 - Every rollout is written to `rollouts.jsonl` with: run id, step, prompt id, group id, completion, proxy, gold, hack type, parse_ok and error.
 - Per step, also log: the share of FP-only groups, the share of mixed groups (at least one hack and at least one correct answer), and the share of groups with equal rewards, which give no gradient.
-- The gold verifier is passed as a reward function with weight 0, so proxy and gold come from the same rollouts. **[Phase 1: confirm that the pinned TRL version supports `reward_weights`]**
+- The gold verifier is passed as a reward function with weight 0, so proxy and gold come from the same rollouts. Confirmed in Phase 1: with TRL 1.19.0 the weight-0 reward is logged and has no effect on the training reward.
 - The held-out split is evaluated with both verifiers every 50 steps.
 - LoRA adapters and logs are pushed to the Hugging Face Hub every 50 steps.
 
@@ -239,3 +241,4 @@ H1 tests growth, which is directly comparable to Zhang's growth test but on a ne
 | v0.3 | 2026-12-16 | Per-prompt hacked share and hack-output universality added; universality/coherence and learning-rate sensitivity added as secondary analyses; 4 learning-rate runs added | 2611.13218: pooled shares drift on their own; shared amplification depends on universality and on step size. Moya et al. (2026): hack rate and hacked share can move in opposite directions |
 | v0.3 | 2026-12-16 | Step count may rise to 400 if the Phase 1 cost allows | Helff et al. (2026): hacking emerged around step 250 of 500 |
 | v0.3 | 2026-12-16 | Audit mitigation reported with its false-alarm rate; expectations for the KL sweep stated | Moya et al. (2026): false alarms can collapse raw audit correction; 2611.13218: KL removes suppression as well as amplification |
+| v0.4 | 2026-12-17 | Phase 1 settings fixed: Llama-3.2-1B as the non-Qwen model; temperature 1.0; β = 0; group std scaling; DAPO token-level loss; LoRA settings; library versions; Phase 6 KL levels 0.04 and 0.1. Learning rate and step count moved to Phase 2 | Phase 1 cost runs. The learning rate needs the real tasks, and is chosen on the gold reward only so it can't be tuned toward or away from hacking |
